@@ -1,4 +1,5 @@
-# <img src="images/icon128.png" width="36" height="36" alt=""> Undiscord
+# Undiscord
+
 
 Preview and delete your own messages in the Discord web app. Start with one channel, a DM or a group chat. You can also search a whole server or queue several targets.
 
@@ -11,7 +12,7 @@ Preview and delete your own messages in the Discord web app. Start with one chan
 
 1. Install [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/) in your browser.
 2. Disable other copies of Undiscord, Undiscord Local and Purgecord to avoid duplicate controls.
-3. Open the [userscript](https://raw.githubusercontent.com/purr/undiscord/main/purgecord.user.js), review it and confirm installation in your manager. The file retains its upstream name, `purgecord.user.js`.
+3. Open the [userscript](https://raw.githubusercontent.com/purr/undiscord/main/purgecord.user.js), review it and confirm installation in your manager. The filename stays `purgecord.user.js` so existing installations keep receiving updates.
 4. Reload [Discord Web](https://discord.com/channels/@me) and open a conversation. Select the trash icon in the channel toolbar.
 
 The manager can check this repository's main branch for updates. To review a specific build, download the script and checksum from [Releases](https://github.com/purr/undiscord/releases). Your manager controls automatic updates.
@@ -69,17 +70,11 @@ The search and delete sliders set the base delays in milliseconds. Discord can r
 
 The script uses the signed-in session to contact Discord. Leave the field empty for automatic detection. **Auto** clears a manual entry. If verification fails, reload Discord and check the active account. Never share a token, network capture or private message log. Streamer mode masks selected fields and message details on screen. It does not remove data from the page.
 
-## Build and test
+## Edit the script
 
-Use Node.js 20 or later and npm. Run these commands in the repository root.
+The [userscript](./purgecord.user.js) runs without a build step. The file contains the JavaScript, HTML, CSS and PNG icon. Edit it directly and keep the metadata version and the panel version in sync.
 
-```sh
-npm ci
-npm test
-node --check purgecord.user.js
-```
-
-The test command runs ESLint, simulated API tests and Rollup. The tests use synthetic messages. They do not verify a live Discord session. See [Contributing](CONTRIBUTING.md) for the development workflow.
+Run `node --check purgecord.user.js` to check the syntax if Node.js is available. Syntax checks do not verify Discord behavior.
 
 ## Credits and license
 
