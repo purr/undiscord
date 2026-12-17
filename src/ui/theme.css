@@ -267,7 +267,7 @@
     display: none !important;
 }
 
-#purgecord.redact x:not(:active) {
+#purgecord.redact x {
     color: transparent !important;
     background-color: var(--primary-700) !important;
     cursor: default;
@@ -299,6 +299,8 @@
 
 #purgecord.redact [priv] {
     -webkit-text-security: disc !important;
+    color: transparent !important;
+    text-shadow: none !important;
 }
 
 #purgecord :disabled {

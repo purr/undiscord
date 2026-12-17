@@ -5,17 +5,11 @@ body:
 - type: markdown
   attributes:
     value: |
-      ### 🐞 This form is for bugs reports ONLY!
-
-      * ❔ Questions, Help, Ideas, Feature requests or if you're not sure how to fill this form:
-         - Use the [💬 Discussion](https://github.com/feelmypain/purgecord/issues) tab instead
-
-      * Use the [🔎 Search](https://github.com/feelmypain/purgecord/issues?q=TYPE_YOUR_SEARCH_HERE) to find duplicated issues before continuing.
-
-      * 🚮 If you don't fill this form correctly your issue is going to be deleted!
+      Search [existing reports](https://github.com/purr/undiscord/issues) first.
+      Use synthetic examples. Never include tokens, request headers, private messages or account IDs.
 - type: input
   attributes:
-    label: Purgecord Version
+    label: Undiscord version
     description: You can see the version in the bottom right corner or in the ViolentMonkey or TamperMonkey settings.
     placeholder: v0.0.0
   validations:
@@ -23,7 +17,7 @@ body:
 - type: input
   attributes:
     label: Browser
-    description: What browser you re using Purgecord. Go to chrome://version/ and copy the version
+    description: Browser name and version only
     placeholder: 110.0.5481.177 (Official Build) (x86_64)
   validations:
     required: true
@@ -65,10 +59,7 @@ body:
       - label: Channel (NSFW)
 - type: textarea
   attributes:
-    label: Additional information & file uploads  
-    description: |
-      You can add screenshots and additional information that is relevant to the issue in the comments below.
-      IMPORTANT: Make sure to verify you're not sharing any personal information. Redact any ID's or Names that might appear.
-      Github Issues are publicly visible, do not post sensitive information here!
+    label: Additional information
+    description: Remove private data before sharing any details.
   validations:
-    required: true
+    required: false

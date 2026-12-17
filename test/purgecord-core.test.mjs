@@ -56,86 +56,112 @@ function muteConsole() {
   return () => Object.assign(console, original);
 }
 
-async function exerciseThreadRecovery(patchResponse) {
-  const requests = [];
-  let deleteAttempts = 0;
-  const originalFetch = globalThis.fetch;
-  const restoreConsole = muteConsole();
+const selfId = '33333333333333333';
+const accountUrl = 'https://discord.com/api/v9/users/@me';
 
-  globalThis.fetch = async (url, init = {}) => {
+function serverFixture(t, options = {}, deleteStatus = 204) {
+  const restore = muteConsole();
+  t.after(restore);
+  const calls = [];
+  const core = new PurgecordCore();
+  Object.assign(core.options, {
+    guildId: '11111111111111111', authorId: selfId, authToken: 'test-token',
+    searchDelay: 0, deleteDelay: 0, jobDelay: 0, ...options,
+  });
+  const own = historyMessage('90000000000000000', selfId, 'hello', { hit: true });
+  const foreign = historyMessage('80000000000000000', '22222222222222222', 'hello', { hit: true });
+  let pages = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
     const method = init.method || 'GET';
-    requests.push({ url: String(url), method, headers: init.headers, body: init.body });
-
-    if (method === 'DELETE') {
-      deleteAttempts++;
-      if (deleteAttempts === 1) {
-        return jsonResponse(400, {
-          code: 50083,
-          message: 'Cannot execute action on an archived thread',
-        });
-      }
-      return new Response(null, { status: 204 });
-    }
-
-    if (method === 'PATCH') return patchResponse;
-    throw new Error(`Unexpected request: ${method} ${url}`);
-  };
-
-
-  try {
-    const core = new PurgecordCore();
-    core.options = {
-      ...core.options,
-      authToken: 'test-token',
-      deleteDelay: 0,
-      maxAttempt: 2,
-    };
-    core.state.running = true;
-    core.state.grandTotal = 1;
-    core.state._messagesToDelete = [{
-      id: 'message-1',
-      channel_id: 'thread-1',
-      timestamp: '2026-08-18T00:00:00.000Z',
-      content: 'hello',
-      author: { username: 'tester' },
-      attachments: [],
-      embeds: [],
-      flags: 0,
-    }];
-
-    await core.deleteMessagesFromList();
-    return { core, requests };
-  } finally {
-    globalThis.fetch = originalFetch;
-    restoreConsole();
-  }
+    calls.push({ method, url });
+    if (url === accountUrl) return jsonResponse(200, { id: selfId });
+    if (method === 'DELETE') return deleteStatus === 204
+      ? new Response(null, { status: 204 })
+      : jsonResponse(deleteStatus, { code: 50083 });
+    return pages++ ? jsonResponse(200, { total_results: 0, messages: [] })
+      : jsonResponse(200, { total_results: 2, messages: [[own], [foreign]] });
+  });
+  const previous = window.confirm;
+  window.confirm = () => true;
+  t.after(() => { window.confirm = previous; });
+  return { core, calls, own, foreign };
 }
 
-test('reopens an archived thread and retries the deletion', async () => {
-  const { core, requests } = await exerciseThreadRecovery(jsonResponse(200, {
-    id: 'thread-1',
-    thread_metadata: { archived: false },
-  }));
-
-  assert.deepEqual(requests.map(request => request.method), ['DELETE', 'PATCH', 'DELETE']);
-  assert.equal(requests[1].url, 'https://discord.com/api/v9/channels/thread-1');
-  assert.equal(requests[1].body, JSON.stringify({ archived: false }));
-  assert.equal(requests[1].headers.Authorization, 'test-token');
-  assert.equal(requests[1].headers['Content-Type'], 'application/json');
-  assert.equal(core.state.delCount, 1);
-  assert.equal(core.state.confirmedDelCount, 1);
-  assert.equal(core.state.failCount, 0);
-});
-
-test('skips the message when the thread cannot be reopened', async () => {
-  const { core, requests } = await exerciseThreadRecovery(jsonResponse(403, {
-    code: 50013,
-    message: 'Missing Permissions',
-  }));
-
-  assert.deepEqual(requests.map(request => request.method), ['DELETE', 'PATCH']);
+test('skips archived threads without reopening or retrying them', async t => {
+  const { core, calls } = serverFixture(t, { preview: false }, 400);
+  await core.run();
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'GET', 'DELETE', 'GET']);
   assert.equal(core.state.delCount, 0);
   assert.equal(core.state.failCount, 1);
+});
+
+test('rejects invalid patterns before reading or deleting anything', async t => {
+  const { core, calls } = serverFixture(t, { preview: false, pattern: '[' });
+  await assert.rejects(core.run(), /Invalid regular expression/);
+  assert.deepEqual(calls, []);
+  assert.equal(core.busy, false);
+});
+
+test('requires a verified account even on a single server', async t => {
+  const { core, calls } = serverFixture(t, { preview: false, authorId: '' });
+  await assert.rejects(core.run(), /Author ID/);
+  assert.equal(calls.length, 0);
+  core.options.authorId = '22222222222222222';
+  await assert.rejects(core.run(), /does not match/);
+  assert.deepEqual(calls, [{ method: 'GET', url: accountUrl }]);
+});
+
+test('preview filters foreign hits and never asks to delete or writes', async t => {
+  const { core, calls } = serverFixture(t, { pattern: '^HELLO$' });
+  window.confirm = () => assert.fail('Unexpected prompt');
+  await core.runBatch([{ guildId: core.options.guildId }, { guildId: '55555555555555555' }]);
+  assert.equal(core.previewCount, 1);
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'GET', 'GET', 'GET']);
+  await assert.rejects(core.request(accountUrl, { method: 'DELETE' }), /read requests/);
+  assert.equal(calls.length, 4);
+});
+
+test('a confirmed run excludes foreign hits and checks authors again at deletion', async t => {
+  const { core, calls, own, foreign } = serverFixture(t, { preview: false });
+  await core.run();
+  core.state.running = true;
+  await core.deleteMessage(foreign);
+  await core.deleteMessage({ ...own, author: undefined });
+  assert.deepEqual(calls.filter(c => c.method !== 'GET'), [
+    { method: 'DELETE', url: `https://discord.com/api/v9/channels/${own.channel_id}/messages/${own.id}` },
+  ]);
+});
+
+for (const [label, opts, overrides] of [
+  ['another channel', { channelId: '66666666666666666' }, {}],
+  ['another server', {}, { guild_id: '77777777777777777' }],
+  ['context marked as a non-hit', {}, { hit: false }],
+  ['below the lower bound', { minId: '91000000000000000' }, {}],
+  ['at the upper bound', { maxId: '90000000000000000' }, {}],
+  ['an unmatched search term', { content: 'absent' }, {}],
+  ['a missing file', { hasFile: true }, {}],
+  ['a pinned message', {}, { pinned: true }],
+]) {
+  test(`rejects server results from ${label} before confirmation and deletion`, async t => {
+    const { core, calls, own } = serverFixture(t, { ...opts, preview: false });
+    Object.assign(own, overrides);
+    window.confirm = () => assert.fail('Out-of-scope result reached confirmation');
+    await core.run();
+    core.state.running = true;
+    core.options.askForConfirmation = false;
+    await core.deleteMessage(own);
+    assert.deepEqual(calls.map(c => c.method), ['GET', 'GET', 'GET']);
+  });
+}
+
+test('streamer mode keeps names, message text and target IDs out of confirmation', async t => {
+  const { core, calls } = serverFixture(t, { preview: false });
+  let prompt;
+  window.confirm = text => { prompt = text; return false; };
+  await core.run();
+  assert.match(prompt, /whole server/);
+  assert.doesNotMatch(prompt, /tester|hello|[0-9]{17}/);
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'GET']);
 });
 
 test('plans one whole-server job per unique Server ID', () => {
@@ -300,6 +326,7 @@ test('runs each planned server as a separate whole-server search', async () => {
   const restoreConsole = muteConsole();
 
   globalThis.fetch = async (url, init = {}) => {
+    if (url === accountUrl) return jsonResponse(200, { id: selfId });
     requests.push({ url: String(url), method: init.method || 'GET' });
     return jsonResponse(200, { total_results: 0, messages: [] });
   };
@@ -309,6 +336,7 @@ test('runs each planned server as a separate whole-server search', async () => {
     core.options = {
       ...core.options,
       authToken: 'test-token',
+      preview: false,
       authorId: '33333333333333333',
       searchDelay: 0,
       jobDelay: 0,
@@ -338,7 +366,7 @@ test('warns that one confirmation covers the remaining batch jobs', async () => 
   let prompt = '';
   const restoreConsole = muteConsole();
 
-  globalThis.fetch = async () => jsonResponse(200, {
+  globalThis.fetch = async url => url === accountUrl ? jsonResponse(200, { id: selfId }) : jsonResponse(200, {
     total_results: 1,
     messages: [[{
       id: '44444444444444444',
@@ -348,7 +376,7 @@ test('warns that one confirmation covers the remaining batch jobs', async () => 
       type: 0,
       pinned: false,
       hit: true,
-      author: { username: 'tester' },
+      author: { id: selfId, username: 'tester' },
       attachments: [],
       embeds: [],
       flags: 0,
@@ -364,6 +392,8 @@ test('warns that one confirmation covers the remaining batch jobs', async () => 
     core.options = {
       ...core.options,
       authToken: 'test-token',
+      preview: false,
+      authorId: selfId,
       searchDelay: 0,
       jobDelay: 0,
     };
@@ -391,6 +421,7 @@ test('walks group DM history past non-matching pages and deletes only exact matc
   let prompt = '';
 
   globalThis.fetch = async (url, init = {}) => {
+    if (url === accountUrl) return jsonResponse(200, { id: selfId });
     const parsed = new URL(url);
     const method = init.method || 'GET';
     requests.push({ method, pathname: parsed.pathname, before: parsed.searchParams.get('before') });
@@ -425,6 +456,7 @@ test('walks group DM history past non-matching pages and deletes only exact matc
     core.options = {
       ...core.options,
       authToken: 'test-token',
+      preview: false,
       authorId,
       guildId: '@me',
       channelId,
@@ -466,6 +498,7 @@ test('applies DM message bounds and stops once the lower bound is crossed', asyn
   const restoreConsole = muteConsole();
 
   globalThis.fetch = async (url, init = {}) => {
+    if (url === accountUrl) return jsonResponse(200, { id: selfId });
     const parsed = new URL(url);
     const method = init.method || 'GET';
     requests.push({ method, pathname: parsed.pathname, before: parsed.searchParams.get('before') });
@@ -483,6 +516,7 @@ test('applies DM message bounds and stops once the lower bound is crossed', asyn
     core.options = {
       ...core.options,
       authToken: 'test-token',
+      preview: false,
       authorId,
       guildId: '@me',
       channelId,
@@ -511,6 +545,7 @@ test('refuses to reinterpret a guild archive entry as a private chat', async () 
   const restoreConsole = muteConsole();
   const requests = [];
   globalThis.fetch = async (url, init = {}) => {
+    if (url === accountUrl) return jsonResponse(200, { id: selfId });
     requests.push({ url: String(url), method: init.method || 'GET' });
     return jsonResponse(200, { id: channelId, type: 0 });
   };
@@ -520,6 +555,7 @@ test('refuses to reinterpret a guild archive entry as a private chat', async () 
     core.options = {
       ...core.options,
       authToken: 'test-token',
+      preview: false,
       authorId: '33333333333333333',
       guildId: '@me',
       channelId,
@@ -560,6 +596,7 @@ test('requires an author before reading any private-channel history', async () =
     core.options = {
       ...core.options,
       authToken: 'test-token',
+      preview: false,
       authorId: '',
       guildId: '@me',
       channelId: '44444444444444444',

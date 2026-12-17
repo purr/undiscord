@@ -22,8 +22,8 @@ import { replaceInterpolations, msToHMS, escapeHTML, isSnowflake } from './utils
 // -------------------------- User interface ------------------------------- //
 
 // links
-const HOME = 'https://github.com/feelmypain/purgecord';
-const WIKI = 'https://github.com/feelmypain/purgecord'; // help links append a README anchor
+const HOME = 'https://github.com/purr/undiscord';
+const WIKI = HOME; // help links append a README anchor
 
 const purgecordCore = new PurgecordCore();
 messagePicker.init();
@@ -84,6 +84,11 @@ function initUI() {
   // create purgecord Trash icon
   ui.purgecordBtn = createElm(buttonHtml);
   ui.purgecordBtn.onclick = toggleWindow;
+  ui.purgecordBtn.onkeydown = event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    if (!event.repeat) toggleWindow();
+  };
   mountBtn();
   // Discord rebuilds the header bar on channel switches and may leave the old
   // toolbar mounted briefly. Re-resolve the preferred toolbar so the button is
@@ -111,7 +116,8 @@ function initUI() {
   // register event listeners
   $('#hide').onclick = toggleWindow;
   $('#toggleSidebar').onclick = ()=> ui.purgecordWindow.classList.toggle('hide-sidebar');
-  $('button#start').onclick = startAction;
+  $('button#preview').onclick = () => startAction(true);
+  $('button#start').onclick = () => startAction(false);
   $('button#stop').onclick = stopAction;
   $('button#clear').onclick = () => ui.logArea.innerHTML = '';
   // Only overwrite a field when we actually found something, otherwise a failed
@@ -150,7 +156,8 @@ function initUI() {
     fillField('input#guildId', getGuildId());
   };
   $('#redact').onchange = () => {
-    const b = ui.purgecordWindow.classList.toggle('redact');
+    const b = $('#redact').checked;
+    ui.purgecordWindow.classList.toggle('redact', b);
     if (b) alert('This mode will attempt to hide personal information, so you can screen share / take screenshots.\nAlways double check you are not sharing sensitive information!');
   };
   $('#pickMessageAfter').onclick = async () => {
@@ -167,7 +174,7 @@ function initUI() {
     if (id) $('input#maxId').value = id;
     toggleWindow();
   };
-  $('button#getToken').onclick = () => fillField('input#token', fillToken());
+  $('button#getToken').onclick = () => { $('input#token').value = ''; };
 
   // sync delays
   $('input#searchDelay').onchange = (e) => {
@@ -249,9 +256,9 @@ function printLog(type = '', args) {
 
 function setupPurgecordCore() {
 
-  purgecordCore.onStart = (state, stats) => {
-    console.log(PREFIX, 'onStart', state, stats);
-    $('#start').disabled = true;
+  purgecordCore.isRedacted = () => $('#redact').checked;
+  purgecordCore.onStart = () => {
+    $('#preview').disabled = $('#start').disabled = true;
     $('#stop').disabled = false;
 
     ui.purgecordBtn.classList.add('running');
@@ -261,6 +268,12 @@ function setupPurgecordCore() {
 
   purgecordCore.onProgress = (state, stats) => {
     // console.log(PREFIX, 'onProgress', state, stats);
+    if (purgecordCore.options.preview) {
+      ui.percent.textContent = `Preview: ${purgecordCore.previewCount} matches`;
+      ui.progressIcon.removeAttribute('value');
+      ui.progressMain.removeAttribute('value');
+      return;
+    }
     let max = state.grandTotal;
     const value = state.delCount + state.failCount;
     max = Math.max(max, value, 0); // clamp max
@@ -295,9 +308,9 @@ function setupPurgecordCore() {
     }
   };
 
-  purgecordCore.onStop = (state, stats) => {
-    console.log(PREFIX, 'onStop', state, stats);
-    $('#start').disabled = false;
+  purgecordCore.onStop = () => {
+    if (purgecordCore.options.preview) log.info(`Preview stopped at ${purgecordCore.previewCount} matches. Nothing was deleted.`);
+    $('#preview').disabled = $('#start').disabled = false;
     $('#stop').disabled = true;
     ui.purgecordBtn.classList.remove('running');
     ui.progressMain.style.display = 'none';
@@ -305,7 +318,7 @@ function setupPurgecordCore() {
   };
 }
 
-async function startAction() {
+async function startAction(preview) {
   console.log(PREFIX, 'startAction');
   // Bail before resetState(), which would otherwise clear the flag the core
   // checks and let a second delete loop run over the same state.
@@ -318,7 +331,7 @@ async function startAction() {
   } catch (err) {
     return log.error(escapeHTML(err && err.message || err));
   }
-  const { guildIds, jobs } = plan;
+  const { jobs } = plan;
   const { guildId, channelId } = jobs[0];
   const includeNsfw = $('input#includeNsfw').checked;
   // filter
@@ -338,13 +351,7 @@ async function startAction() {
   const deleteDelay = parseInt($('input#deleteDelay').value.trim()) || 1000;
 
 
-  if (authorId && !isSnowflake(authorId)) return log.error('"Author ID" must be a Discord id.');
-  if (guildIds.length > 1 && !authorId) {
-    return log.error('"Author ID" is required when purging multiple servers. Click "me" to use your own account.');
-  }
-  if (guildId === '@me' && !authorId) {
-    return log.error('"Author ID" is required for DMs and group DMs. Click "me" to use your own account.');
-  }
+  if (!isSnowflake(authorId)) return log.error('Click "me" to select your own Author ID.');
   for (const [label, value] of [['After a message', minId], ['Before a message', maxId]]) {
     if (value && !isSnowflake(value)) return log.error(`"${label}" must be a message id.`, escapeHTML(value));
   }
@@ -352,12 +359,15 @@ async function startAction() {
   const authToken = $('input#token').value.trim() || fillToken();
   if (!authToken) return; // get token already logs an error.
 
+  $('input#token').value = '';
   // clear logArea
   ui.logArea.innerHTML = '';
+  if (preview) log.info('Read-only preview. Turn off Streamer mode to see message text.');
 
   purgecordCore.resetState();
   purgecordCore.options = {
     ...purgecordCore.options,
+    preview,
     authToken,
     authorId,
     guildId,
@@ -381,6 +391,7 @@ async function startAction() {
   } catch (err) {
     log.error('CoreException', escapeHTML(err && err.message || err));
   } finally {
+    purgecordCore.options.authToken = null;
     // run() unlocks the UI itself; this only covers a throw that escaped it.
     if (purgecordCore.state.running) purgecordCore.stop();
   }

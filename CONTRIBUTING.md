@@ -1,53 +1,10 @@
 # Contributing
 
-# Before making any changes ✋
-## Do not edit files at top
+Use Node.js 20 or later. Run `npm ci` in the repository root, edit the source in `src/` and run `npm test`. The test command runs ESLint, the unit tests and the production build. Check the bundle with `node --check purgecord.user.js`.
 
-Please do not make changes to the `.js` files in the top directory!  
-Only make changes to the files inside the `src/` folder, otherwise I can't merge your changes back to the project.
+- Include the generated `purgecord.user.js` when the build changes it. CI compares it with a fresh build. Use LF line endings for HTML and CSS so the Windows build matches Linux.
+- Test deletion logic with synthetic messages and mocked API calls. Include checks for requests that must never be sent.
+- Keep the installed userscript self-contained. Avoid runtime dependencies and remote code.
+- Leave version changes to the release maintainer.
 
-Also, do not commit changes to the `purgecord.user.js` file!
-
-Do not alter the version, because I may have to change this depending on the order of things that get merged into main. So please leave it as is to avoid conflicts.
-
-## Oddities about this project
-
-> This is NOT your typical javascript App, so this project has a few oddities:
-
-- Do NOT add external dependencies or libraries.  
-  The only allowed dependencies are related things that run during build and testing.
-  The script itself should't import or load anything external.
-  The reason for this is security, if the user has to audit external packages we're doomed.
-
-- Do NOT use Prettier.  
-  This project has to stay fairly short in order to be auditable in a short amount of time.
-  For that reason some parts of the code favor compactness instead of consistency of indentation.
-
-
--------------------------------------------------------------------------------
-
-# Building the project
-# Now that you read that, this is what you do
-
-If you're unfamilliar with compiled Javascript, this is how you do it:
-
-1. Clone the repository to your computer
-2. Open the terminal inside the cloned directory
-3. Run `npm ci` to download the project dependencies 
-4. Run `npm start` it will automatically compile the project, when you make changes
-
-## Testing your changes locally
-
-#### Click to watch video (45 seconds):
-[![Video Instructions](https://img.youtube.com/vi/AKTCvzvcPig/0.jpg)](https://www.youtube.com/watch?v=AKTCvzvcPig)
-https://www.youtube.com/watch?v=AKTCvzvcPig
-
-Open the URL that shows up in your console when you run `npm start` it will ask you to install a development version of Purgecord.
-You need to click the update button every time you make changes in TamperMonkey, or reinstall it by opening the URL again.
-
-You can alternatively test manually:
-
-Copy the contents of the `purgecord.user.js` at the top of the repository,
-and paste it directly into your browser console.
-
-----------------------------------------------------------------
+For UI work, `npm start` starts Rollup in watch mode. Use an isolated browser profile. Stop the development server when finished. Do not share real tokens, account IDs, private messages or network captures in bug reports.

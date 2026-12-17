@@ -1,20 +1,28 @@
 {
-  "name": "purgecord",
-  "nameFull": "Purgecord",
-  "version": "1.1.2",
-  "description": "Bulk-delete your own messages in a Discord channel, DM or server",
+  "name": "undiscord",
+  "nameFull": "Undiscord",
+  "version": "1.2.0",
+  "description": "Preview and delete your own messages in Discord channels, servers and DMs",
   "userScript": {
-    "namespace": "https://github.com/feelmypain/purgecord",
+    "namespace": "https://github.com/purr/undiscord",
     "match": [
-      "https://*.discord.com/app",
-      "https://*.discord.com/channels/*",
-      "https://*.discord.com/login"
+      "https://discord.com/app",
+      "https://discord.com/channels/*",
+      "https://discord.com/login",
+      "https://ptb.discord.com/app",
+      "https://ptb.discord.com/channels/*",
+      "https://ptb.discord.com/login",
+      "https://canary.discord.com/app",
+      "https://canary.discord.com/channels/*",
+      "https://canary.discord.com/login"
     ],
-    "icon": "https://raw.githubusercontent.com/feelmypain/purgecord/main/images/icon128.png",
-    "downloadURL": "https://raw.githubusercontent.com/feelmypain/purgecord/main/purgecord.user.js",
+    "downloadURL": "https://raw.githubusercontent.com/purr/undiscord/main/purgecord.user.js",
     "grant": "none",
-    "attribution": "Fork of Undiscord by victornpb (https://github.com/victornpb/undiscord), MIT",
-    "updateURL": "https://raw.githubusercontent.com/feelmypain/purgecord/main/purgecord.user.js"
+    "attribution": "Based on Purgecord by feelmypain and Undiscord by victornpb (https://github.com/victornpb/undiscord), MIT",
+    "updateURL": "https://raw.githubusercontent.com/purr/undiscord/main/purgecord.user.js",
+    "icon": "https://raw.githubusercontent.com/purr/undiscord/v1.2.0/images/icon128.png",
+    "icon64": "https://raw.githubusercontent.com/purr/undiscord/v1.2.0/images/icon128.png",
+    "noframes": ""
   },
   "license": "MIT",
   "engines": {
@@ -22,13 +30,13 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/feelmypain/purgecord.git"
+    "url": "git+https://github.com/purr/undiscord.git"
   },
   "bugs": {
-    "url": "https://github.com/feelmypain/purgecord/issues"
+    "url": "https://github.com/purr/undiscord/issues"
   },
-  "homepage": "https://github.com/feelmypain/purgecord",
-  "author": "feelmypain",
+  "homepage": "https://github.com/purr/undiscord",
+  "author": "purr and contributors",
   "main": "purgecord.user.js",
   "scripts": {
     "start": "npm run watch",

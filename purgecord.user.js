@@ -1,26 +1,61 @@
 // ==UserScript==
-// @name        Purgecord
-// @description Bulk-delete your own messages in a Discord channel, DM or server
-// @version     1.1.2
-// @author      feelmypain
-// @homepageURL https://github.com/feelmypain/purgecord
-// @supportURL  https://github.com/feelmypain/purgecord/issues
-// @match       https://*.discord.com/app
-// @match       https://*.discord.com/channels/*
-// @match       https://*.discord.com/login
+// @name        Undiscord
+// @description Preview and delete your own messages in Discord channels, servers and DMs
+// @version     1.2.0
+// @author      purr and contributors
+// @homepageURL https://github.com/purr/undiscord
+// @supportURL  https://github.com/purr/undiscord/issues
+// @match       https://discord.com/app
+// @match       https://discord.com/channels/*
+// @match       https://discord.com/login
+// @match       https://ptb.discord.com/app
+// @match       https://ptb.discord.com/channels/*
+// @match       https://ptb.discord.com/login
+// @match       https://canary.discord.com/app
+// @match       https://canary.discord.com/channels/*
+// @match       https://canary.discord.com/login
 // @license     MIT
-// @namespace   https://github.com/feelmypain/purgecord
-// @icon        https://raw.githubusercontent.com/feelmypain/purgecord/main/images/icon128.png
-// @downloadURL https://raw.githubusercontent.com/feelmypain/purgecord/main/purgecord.user.js
+// @namespace   https://github.com/purr/undiscord
+// @downloadURL https://raw.githubusercontent.com/purr/undiscord/main/purgecord.user.js
 // @grant       none
-// @attribution Fork of Undiscord by victornpb (https://github.com/victornpb/undiscord), MIT
-// @updateURL   https://raw.githubusercontent.com/feelmypain/purgecord/main/purgecord.user.js
+// @attribution Based on Purgecord by feelmypain and Undiscord by victornpb (https://github.com/victornpb/undiscord), MIT
+// @updateURL   https://raw.githubusercontent.com/purr/undiscord/main/purgecord.user.js
+// @icon        https://raw.githubusercontent.com/purr/undiscord/v1.2.0/images/icon128.png
+// @icon64      https://raw.githubusercontent.com/purr/undiscord/v1.2.0/images/icon128.png
+// @noframes
 // ==/UserScript==
+/*
+MIT License
+
+Copyright (c) 2019-2025 Victornpb and contributors (original project, Undiscord)
+Copyright (c) 2026 feelmypain and contributors (this fork, Purgecord)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+Attribution: Original project (https://github.com/victornpb/undiscord)
+Derivatives must keep attribution comments to the original project in the code readme and license.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
 (function () {
 	'use strict';
 
 	/* rollup-plugin-baked-env */
-	const VERSION = "1.1.2";
+	const VERSION = "1.2.0";
 
 	var themeCss = (`
 /* purgecord window */
@@ -73,10 +108,10 @@
 #purgecord .scroll:hover::-webkit-scrollbar-track { visibility: visible; }
 /**** functional classes ****/
 #purgecord.redact .priv { display: none !important; }
-#purgecord.redact x:not(:active) { color: transparent !important; background-color: var(--primary-700) !important; cursor: default; user-select: none; }
+#purgecord.redact x { color: transparent !important; background-color: var(--primary-700) !important; cursor: default; user-select: none; }
 #purgecord.redact x:hover { position: relative; }
 #purgecord.redact x:hover::after { content: "Redacted information (Streamer mode: ON)"; position: absolute; display: inline-block; top: -32px; left: -20px; padding: 4px; width: 150px; font-size: 8pt; text-align: center; white-space: pre-wrap; background-color: var(--background-surface-high, var(--background-floating)); -webkit-box-shadow: var(--elevation-high); box-shadow: var(--elevation-high); color: var(--text-default); border-radius: 5px; pointer-events: none; }
-#purgecord.redact [priv] { -webkit-text-security: disc !important; }
+#purgecord.redact [priv] { -webkit-text-security: disc !important; color: transparent !important; text-shadow: none !important; }
 #purgecord :disabled { display: none; }
 /**** layout and utility classes ****/
 #purgecord,
@@ -139,8 +174,8 @@
 `);
 
 	var buttonHtml = (`
-<div id="purgecord-btn" tabindex="0" role="button" aria-label="Delete Messages" title="Delete Messages with Purgecord">
-    <svg aria-hidden="false" width="24" height="24" viewBox="0 0 24 24">
+<div id="purgecord-btn" tabindex="0" role="button" aria-label="Open Undiscord" title="Open Undiscord">
+    <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24">
         <path fill="currentColor" d="M15 3.999V2H9V3.999H3V5.999H21V3.999H15Z"></path>
         <path fill="currentColor" d="M5 6.99902V18.999C5 20.101 5.897 20.999 7 20.999H17C18.103 20.999 19 20.101 19 18.999V6.99902H5ZM11 17H9V11H11V17ZM15 17H13V11H15V17Z"></path>
     </svg>
@@ -157,9 +192,9 @@
                 d="M5 6.99902V18.999C5 20.101 5.897 20.999 7 20.999H17C18.103 20.999 19 20.101 19 18.999V6.99902H5ZM11 17H9V11H11V17ZM15 17H13V11H15V17Z">
             </path>
         </svg>
-        <h3>Purgecord</h3>
+        <h3>Undiscord</h3>
         <div class="vert-divider"></div>
-        <span> Bulk delete messages</span>
+        <span>Own messages only</span>
         <div class="spacer"></div>
         <div id="hide" class="icon" aria-label="Close" role="button" tabindex="0">
             <svg aria-hidden="false" width="24" height="24" viewBox="0 0 24 24">
@@ -357,27 +392,28 @@
                     </legend>
                     <div class="multiInput">
                         <div class="input-wrapper">
-                            <input class="input" id="token" type="text" autocomplete="dont" priv>
+                            <input class="input" id="token" type="password" autocomplete="off" placeholder="Automatic" priv>
                         </div>
-                        <button id="getToken">fill</button>
+                        <button id="getToken" title="Clear the manual entry and use the signed-in session">Auto</button>
                     </div>
                 </fieldset>
             </details>
             <hr>
             <div></div>
             <div class="info">
-                Purgecord {{VERSION}}
-                <br> <a href="{{HOME}}" target="_blank" rel="noopener noreferrer">feelmypain</a>
+                Undiscord {{VERSION}}
+                <br> <a href="{{HOME}}" target="_blank" rel="noopener noreferrer">purr/undiscord</a>
             </div>
         </div>
         <div class="main col">
             <div class="tbar col">
-                <div class="row">
+                <div class="row" style="flex-wrap: wrap">
                     <button id="toggleSidebar" class="sizeMedium icon">☰</button>
-                    <button id="start" class="sizeMedium danger" style="width: 150px;" title="Start the deletion process">▶︎ Delete</button>
-                    <button id="stop" class="sizeMedium" title="Stop the deletion process" disabled>🛑 Stop</button>
+                    <button id="preview" class="sizeMedium" title="Scan matches without deleting anything">Preview</button>
+                    <button id="start" class="sizeMedium danger" title="Run a fresh search and confirm deletion">Delete</button>
+                    <button id="stop" class="sizeMedium" title="Stop the current scan or deletion" disabled>🛑 Stop</button>
                     <button id="clear" class="sizeMedium">Clear log</button>
-                    <label class="row" title="Hide sensitive information on your screen for taking screenshots">
+                    <label class="row" title="Mask message details and IDs. Check your screen before sharing.">
                         <input id="redact" type="checkbox" checked> Streamer mode
                     </label>
                 </div>
@@ -387,8 +423,9 @@
             </div>
             <pre id="logArea" class="logarea scroll">
                 <center>
-                    <div>Star <a href="{{HOME}}" target="_blank" rel="noopener noreferrer">this project</a> on GitHub!</div>
-                    <div><a href="{{HOME}}/issues" target="_blank" rel="noopener noreferrer">Report an issue</a></div>
+                    <div>Preview reads messages. Delete starts a new search and asks for confirmation.</div>
+                    <div>Discord prohibits user account automation. Your account may be suspended.</div>
+                    <div><a href="{{HOME}}" target="_blank" rel="noopener noreferrer">Read the guide</a></div>
                 </center>
             </pre>
             <div class="tbar footer row">
@@ -499,6 +536,7 @@
 	 */
 	const PERMANENT_DELETE_ERRORS = {
 	  50021: 'it is a system message',
+	  50083: 'the thread is archived',
 	  160005: 'the thread is locked',
 	  50013: 'you do not have permission to delete it',
 	  50001: 'you do not have access to that channel',
@@ -568,14 +606,15 @@
 	  return Array.isArray(message.embeds) && message.embeds.some(embed => embed && typeof embed.url === 'string' && embed.url);
 	}
 
-	function matchesHistoryFilters(message, options) {
-	  if (!/^\d+$/.test(message.id)) return false;
+	function matchesFilters(message, options) {
+	  if (message.hit === false || !isSnowflake(message.channel_id) || !isSnowflake(message.id)) return false;
+	  if (options.channelId && message.channel_id !== options.channelId) return false;
+	  if (message.guild_id != null && message.guild_id !== options.guildId) return false;
 	  const id = BigInt(message.id);
 	  const minId = toSnowflake(options.minId);
 	  const maxId = toSnowflake(options.maxId);
 	  if (minId && id <= BigInt(minId)) return false;
 	  if (maxId && id >= BigInt(maxId)) return false;
-	  if (options.authorId && String(message.author && message.author.id) !== String(options.authorId)) return false;
 	  if (options.content && !messageText(message).toLocaleLowerCase().includes(String(options.content).toLocaleLowerCase())) return false;
 	  if (options.hasLink && !messageHasLink(message)) return false;
 	  if (options.hasFile && !(Array.isArray(message.attachments) && message.attachments.length)) return false;
@@ -619,6 +658,7 @@
 	    maxAttempt: 2, // Attempts to delete a single message if it fails
 	    emptyPageRetries: 3, // Times to re-check an empty page before believing the channel is done
 	    jobDelay: 10000, // Delay between channels when running a batch
+	    preview: true,
 	    askForConfirmation: true,
 	    debug: false, // Dump raw API payloads to the browser console
 	  };
@@ -660,6 +700,7 @@
 	  };
 
 	  // events
+	  isRedacted = () => true;
 	  onStart = undefined;
 	  onProgress = undefined;
 	  onStop = undefined;
@@ -698,6 +739,29 @@
 	    this.options.askForConfirmation = true;
 	  }
 
+	  #accountId;
+	  #pattern;
+	  previewCount = 0;
+
+	  async prepareRun() {
+	    this.#accountId = null;
+	    this.previewCount = 0;
+	    this.options.askForConfirmation = true;
+	    const { authorId, pattern } = this.options;
+	    if (!isSnowflake(authorId)) throw new PurgecordError('Select your own Author ID with "me".');
+	    try {
+	      this.#pattern = pattern ? new RegExp(pattern, 'i') : null;
+	    } catch {
+	      throw new PurgecordError('Invalid regular expression. Correct the pattern and try again.');
+	    }
+
+	    const response = await this.request(`${API$1}/users/@me`);
+	    if (!response.ok) throw new PurgecordError(`Could not verify the signed-in account (HTTP ${response.status}).`);
+	    const account = await response.json();
+	    if (account?.id !== authorId) throw new PurgecordError('Author ID does not match the signed-in account.');
+	    this.#accountId = authorId;
+	  }
+
 	  /** Automate the deletion process across multiple channels or servers. */
 	  async runBatch(queue) {
 	    if (this.#busy) return log.error('Already running!');
@@ -705,7 +769,7 @@
 	    this.#batchTotal = queue.length;
 
 	    // Job options must not leak into the next job.
-	    const baseOptions = { ...this.options };
+	    const baseOptions = { ...this.options, askForConfirmation: true };
 
 	    log.info(`Running batch with queue of ${queue.length} jobs`);
 	    this.state.running = true;
@@ -714,6 +778,7 @@
 	    if (this.onStart) this.onStart(this.state, this.stats);
 
 	    try {
+	      await this.prepareRun();
 	      for (let i = 0; i < queue.length; i++) {
 	        if (!this.state.running) break;
 
@@ -724,7 +789,7 @@
 	          if (!this.state.running) break;
 	        }
 
-	        this.options = { ...baseOptions, ...queue[i] };
+	        this.options = { ...baseOptions, guildId: queue[i].guildId, channelId: queue[i].channelId };
 	        this.#batchIndex = i + 1;
 	        log.info('Starting job...', `(${i + 1}/${queue.length})`);
 
@@ -765,7 +830,7 @@
 	    if (this.#busy && !isJob) return log.error('Already running!');
 	    if (!this.options.guildId) return log.error('You must fill the "Server ID" field!');
 	    if (this.options.guildId === '@me' && !this.options.channelId) return log.error('You must fill the "Channel ID" field to delete direct messages!');
-	    if (this.options.guildId === '@me' && !this.options.authorId) return log.error('You must fill the "Author ID" field to delete direct messages safely!');
+	    if (this.options.guildId === '@me' && !this.options.authorId) return log.error('Select your own Author ID with "me".');
 	    if (!isJob) this.#busy = true;
 
 	    this.state.running = true;
@@ -795,6 +860,8 @@
 	    let sweeps = 0;
 
 	    try {
+	      if (!isJob) await this.prepareRun();
+	      if (!this.state.running) return;
 	      do {
 	        this.state.iterations++;
 
@@ -815,8 +882,8 @@
 	            `Matching messages found so far: ${this.state.grandTotal}`,
 	            `(Messages scanned: ${this.state.historyScanned}`,
 	            `In current page: ${this.state._pageMessages.length}`,
-	            `Matching filters: ${found}`,
-	            `To be deleted: ${this.state._messagesToDelete.length}`,
+	            `Checked: ${found}`,
+	            `Eligible: ${this.state._messagesToDelete.length}`,
 	            `Skipped: ${this.state._skippedMessages.length})`
 	          );
 	        }
@@ -824,13 +891,16 @@
 	          log.verb(
 	            `Grand total: ${this.state.grandTotal}`,
 	            `(Messages in current page: ${found}`,
-	            `To be deleted: ${this.state._messagesToDelete.length}`,
+	            `Eligible: ${this.state._messagesToDelete.length}`,
 	            `Skipped: ${this.state._skippedMessages.length})`
 	          );
 	        }
 	        this.printStats();
 
-	        if (this.state.historyMode) {
+	        if (this.options.preview) {
+	          this.stats.etr = 0;
+	        }
+	        else if (this.state.historyMode) {
 	          this.stats.etr = 0;
 	          log.verb('Estimated time remaining: unknown until the full history is scanned.');
 	        }
@@ -873,7 +943,14 @@
 
 	        this.state.emptyPages = 0;
 
-	        if (this.state._messagesToDelete.length > 0) {
+	        if (this.options.preview) {
+	          for (const message of this.state._messagesToDelete) {
+	            this.previewCount++;
+	            log.info(`Preview #${this.previewCount} · ${redact(message.channel_id)} · ${redact(message.id)} · ${redact(messagePreview(message))}`);
+	          }
+	          if (this.onProgress) this.onProgress(this.state, this.stats);
+	        }
+	        else if (this.state._messagesToDelete.length > 0) {
 	          if (await this.confirm() === false) {
 	            this.state.running = false; // break out of a job
 	            break; // immmediately stop this iteration
@@ -897,7 +974,7 @@
 	      this.stats.endTime = new Date();
 	      log.success(`Ended at ${this.stats.endTime.toLocaleString()}! Total time: ${msToHMS(this.stats.endTime.getTime() - this.stats.startTime.getTime())}`);
 	      this.printStats();
-	      log.debug(`Deleted ${this.state.delCount} messages, ${this.state.failCount} failed.\n`);
+	      if (!this.options.preview) log.debug(`Deleted ${this.state.delCount} messages, ${this.state.failCount} failed.\n`);
 	      if (this.state.failCount > 0) log.info('Run it again to retry the messages that failed.');
 
 	      if (!isJob) {
@@ -954,7 +1031,8 @@
 	    if (!this.options.askForConfirmation) return true;
 
 	    log.verb('Waiting for your confirmation...');
-	    const preview = this.state._messagesToDelete.map(m => `${displayName(m.author)}: ${messagePreview(m)}`).join('\n');
+	    const hidden = this.isRedacted();
+	    const preview = hidden ? 'Message details hidden by Streamer mode.' : this.state._messagesToDelete.map(m => `${displayName(m.author)}: ${messagePreview(m)}`).join('\n');
 
 	    const batchNotice = this.#batchTotal > 1
 	      ? `\n\nThis is job ${this.#batchIndex} of ${this.#batchTotal}. The remaining jobs will continue without another confirmation.`
@@ -963,7 +1041,8 @@
 	      ? `Do you want to scan this entire chat history and delete every matching message?\n${this.state.grandTotal} matching message(s) found so far; the final total is unknown until older history is scanned.`
 	      : `Do you want to delete ~${this.state.grandTotal} messages? (Estimated time: ${msToHMS(this.stats.etr)})\n` +
 	        '(The actual number of messages may be less, depending if you\'re using filters to skip some messages)';
-	    const answer = await ask(summary + batchNotice + '\n\n---- Preview ----\n' + preview);
+	    const target = hidden ? `Streamer mode hides IDs. Scope: ${this.options.channelId ? 'one channel' : 'whole server'}. This is a new search.\n` : `Server: ${this.options.guildId} | Channel: ${this.options.channelId || 'all'}\nThis is a new search. Matches may have changed since preview.\n`;
+	    const answer = await ask(target + summary + batchNotice + '\n\n---- Preview ----\n' + preview);
 
 	    if (!answer) {
 	      log.error('Aborted by you!');
@@ -1011,7 +1090,7 @@
 	      if (!resp.ok) {
 	        const code = json && json.code;
 	        if (resp.status === 401) {
-	          throw new PurgecordError('Your authorization token is invalid or expired. Press "fill" to grab a fresh one.', { fatal: true, status: 401 });
+	          throw new PurgecordError('Your authorization token is invalid or expired. Reload Discord and sign in again.', { fatal: true, status: 401 });
 	        }
 	        if (resp.status === 403 || resp.status === 404 || code === 50001 || code === 50024) {
 	          log.warn(`Skipping this channel, the API responded with status ${resp.status}:`, escapeHTML(text));
@@ -1079,7 +1158,7 @@
 	      if (!resp.ok) {
 	        const code = json && json.code;
 	        if (resp.status === 401) {
-	          throw new PurgecordError('Your authorization token is invalid or expired. Press "fill" to grab a fresh one.', { fatal: true, status: 401 });
+	          throw new PurgecordError('Your authorization token is invalid or expired. Reload Discord and sign in again.', { fatal: true, status: 401 });
 	        }
 	        if (resp.status === 403 || resp.status === 404 || code === 50001 || code === 50024) {
 	          log.warn(`Skipping this channel, the API responded with status ${resp.status}:`, escapeHTML(text));
@@ -1178,7 +1257,7 @@
 	        const code = json && json.code;
 
 	        if (resp.status === 401) {
-	          throw new PurgecordError('Your authorization token is invalid or expired. Press "fill" to grab a fresh one.', { fatal: true, status: 401 });
+	          throw new PurgecordError('Your authorization token is invalid or expired. Reload Discord and sign in again.', { fatal: true, status: 401 });
 	        }
 	        // The channel is gone, or was never ours to read. End this job quietly
 	        // so a batch over an old archive is not killed by one dead server.
@@ -1201,6 +1280,14 @@
 	    throw new PurgecordError(`Giving up on searching after ${MAX_SEARCH_ATTEMPTS} attempts.`);
 	  }
 
+	  #eligible(message) {
+	    return this.#accountId && message.author?.id === this.#accountId &&
+	      matchesFilters(message, this.options) &&
+	      !UNDELETABLE_MESSAGE_TYPES.has(message.type) &&
+	      (!message.pinned || this.options.includePinned) &&
+	      (!this.#pattern || this.#pattern.test(messageText(message)));
+	  }
+
 	  filterResponse(data) {
 	    const historyPage = data._history === true;
 	    if (!historyPage) {
@@ -1220,28 +1307,14 @@
 
 	    this.state._pageMessages = discoveredMessages;
 
-	    // Guild search applies these filters remotely. Direct DM history does not,
-	    // so apply the same constraints before anything becomes deletable.
-	    let candidates = discoveredMessages;
-	    if (historyPage) {
-	      candidates = candidates.filter(message => matchesHistoryFilters(message, this.options));
-	      this.state.grandTotal += candidates.length;
+	    // Advance over rejected rows too, including search context and other authors.
+	    const messagesToDelete = [];
+	    const skippedMessages = [];
+	    for (const message of discoveredMessages) {
+	      if (this.#eligible(message)) messagesToDelete.push(message);
+	      else skippedMessages.push(message);
 	    }
-
-	    let messagesToDelete = candidates;
-	    messagesToDelete = messagesToDelete.filter(msg => !UNDELETABLE_MESSAGE_TYPES.has(msg.type));
-	    messagesToDelete = messagesToDelete.filter(msg => msg.pinned ? this.options.includePinned : true);
-
-	    if (this.options.pattern) {
-	      try {
-	        const regex = new RegExp(this.options.pattern, 'i');
-	        messagesToDelete = messagesToDelete.filter(msg => regex.test(messageText(msg)));
-	      } catch (e) {
-	        log.warn('Ignoring RegExp because pattern is malformed!', e);
-	      }
-	    }
-
-	    const skippedMessages = candidates.filter(msg => !messagesToDelete.includes(msg));
+	    if (historyPage) this.state.grandTotal += messagesToDelete.length;
 
 	    this.state._messagesToDelete = messagesToDelete;
 	    this.state._skippedMessages = skippedMessages;
@@ -1262,7 +1335,7 @@
 	        `<sup>{ID:${redact(message.id)}}</sup>`
 	      );
 
-	      // Rate limits and one-time thread recovery are not the message's fault,
+	      // Rate limits are not the message's fault,
 	      // so they get a larger budget than an actual request failure.
 	      let result = FAILED;
 	      let failures = 0;
@@ -1299,56 +1372,6 @@
 	    }
 	  }
 
-	  /** Reopen an archived thread so the failed deletion can be retried. */
-	  async unarchiveThread(channelId) {
-	    // The failed DELETE also counts as a mutation request. Keep the configured
-	    // spacing before PATCHing the thread instead of firing both back to back.
-	    await this.pace('delete');
-	    if (!this.state.running) return RETRY;
-
-	    let resp;
-	    try {
-	      resp = await this.request(`${API$1}/channels/${channelId}`, {
-	        method: 'PATCH',
-	        headers: { 'Content-Type': 'application/json' },
-	        body: JSON.stringify({ archived: false }),
-	      });
-	    } catch (err) {
-	      log.error('Unarchive request threw an error:', escapeHTML(err && err.message || err));
-	      this.stats.deleteNextAt = Date.now() + this.effectiveDelay('delete');
-	      return FAILED;
-	    }
-
-	    const { json, text } = await readBody(resp);
-
-	    if (isEdgeBlock(resp, json)) throw this.edgeBlocked();
-	    if (resp.status === 429) return this.deferDeleteForRateLimit(resp, json);
-	    if (resp.status === 401) {
-	      throw new PurgecordError('Your authorization token is invalid or expired. Press "fill" to grab a fresh one.', { fatal: true, status: 401 });
-	    }
-
-	    this.updatePace('delete', resp);
-
-	    if (resp.ok) {
-	      this.relax('delete');
-	      log.success('Reopened the archived thread. Retrying the deletion...');
-	      return RETRY;
-	    }
-
-	    const code = json && json.code;
-	    if (resp.status === 403 || resp.status === 404 || code === 50001 || code === 50013 || code === 160005) {
-	      const reason = code === 160005
-	        ? 'it is locked'
-	        : 'you do not have permission to reopen it';
-	      log.warn(`Could not reopen the archived thread because ${reason}. Skipping this message.`);
-	      return SKIPPED;
-	    }
-
-	    log.error(`Error reopening the archived thread, API responded with status ${resp.status}!`, escapeHTML(text));
-	    return FAILED;
-	  }
-
-	  /** Apply Discord's requested cooldown to any mutation of a message/thread. */
 	  deferDeleteForRateLimit(resp, body) {
 	    this.penalize('delete', MAX_DELETE_DELAY);
 	    const asked = retryAfterMs(resp, body);
@@ -1362,6 +1385,8 @@
 	  }
 
 	  async deleteMessage(message) {
+	    if (this.options.preview !== false || this.options.askForConfirmation || !this.state.running ||
+	        !this.#eligible(message)) return SKIPPED;
 	    let resp;
 	    try {
 	      resp = await this.request(`${API$1}/channels/${message.channel_id}/messages/${message.id}`, { method: 'DELETE' });
@@ -1397,7 +1422,7 @@
 	    }
 
 	    if (resp.status === 401) {
-	      throw new PurgecordError('Your authorization token is invalid or expired. Press "fill" to grab a fresh one.', { fatal: true, status: 401 });
+	      throw new PurgecordError('Your authorization token is invalid or expired. Reload Discord and sign in again.', { fatal: true, status: 401 });
 	    }
 
 	    // Documented as "Unknown Message", but a 403 carrying it means Discord's
@@ -1407,11 +1432,6 @@
 	    }
 
 	    this.updatePace('delete', resp);
-
-	    if (code === 50083) {
-	      log.warn('This message is in an archived thread. Reopening the thread...');
-	      return this.unarchiveThread(message.channel_id);
-	    }
 
 	    const reason = PERMANENT_DELETE_ERRORS[code];
 	    if (reason || resp.status === 403) {
@@ -1426,6 +1446,9 @@
 
 	  /** All API traffic goes through here so pings and timeouts are handled once. */
 	  async request(url, init = {}) {
+	    if (this.options.preview !== false && (init.method || 'GET') !== 'GET') {
+	      throw new PurgecordError('Preview only allows read requests.', { fatal: true });
+	    }
 	    this.beforeRequest();
 	    try {
 	      return await fetch(url, {
@@ -2104,8 +2127,7 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 	  } catch (err) {
 	    log.verb(err);
 	    log.error('Could not automatically detect Authorization Token!');
-	    log.info('Please make sure Purgecord is up to date');
-	    log.debug('Alternatively, you can try entering a Token manually in the "Advanced Settings" section.');
+	    log.info('Reload Discord and check that you are signed in.');
 	  }
 	  return '';
 	}
@@ -2115,8 +2137,8 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 	// -------------------------- User interface ------------------------------- //
 
 	// links
-	const HOME = 'https://github.com/feelmypain/purgecord';
-	const WIKI = 'https://github.com/feelmypain/purgecord'; // help links append a README anchor
+	const HOME = 'https://github.com/purr/undiscord';
+	const WIKI = HOME; // help links append a README anchor
 
 	const purgecordCore = new PurgecordCore();
 	messagePicker.init();
@@ -2177,6 +2199,11 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 	  // create purgecord Trash icon
 	  ui.purgecordBtn = createElm(buttonHtml);
 	  ui.purgecordBtn.onclick = toggleWindow;
+	  ui.purgecordBtn.onkeydown = event => {
+	    if (event.key !== 'Enter' && event.key !== ' ') return;
+	    event.preventDefault();
+	    if (!event.repeat) toggleWindow();
+	  };
 	  mountBtn();
 	  // Discord rebuilds the header bar on channel switches and may leave the old
 	  // toolbar mounted briefly. Re-resolve the preferred toolbar so the button is
@@ -2204,7 +2231,8 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 	  // register event listeners
 	  $('#hide').onclick = toggleWindow;
 	  $('#toggleSidebar').onclick = ()=> ui.purgecordWindow.classList.toggle('hide-sidebar');
-	  $('button#start').onclick = startAction;
+	  $('button#preview').onclick = () => startAction(true);
+	  $('button#start').onclick = () => startAction(false);
 	  $('button#stop').onclick = stopAction;
 	  $('button#clear').onclick = () => ui.logArea.innerHTML = '';
 	  // Only overwrite a field when we actually found something, otherwise a failed
@@ -2243,7 +2271,8 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 	    fillField('input#guildId', getGuildId());
 	  };
 	  $('#redact').onchange = () => {
-	    const b = ui.purgecordWindow.classList.toggle('redact');
+	    const b = $('#redact').checked;
+	    ui.purgecordWindow.classList.toggle('redact', b);
 	    if (b) alert('This mode will attempt to hide personal information, so you can screen share / take screenshots.\nAlways double check you are not sharing sensitive information!');
 	  };
 	  $('#pickMessageAfter').onclick = async () => {
@@ -2260,7 +2289,7 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 	    if (id) $('input#maxId').value = id;
 	    toggleWindow();
 	  };
-	  $('button#getToken').onclick = () => fillField('input#token', fillToken());
+	  $('button#getToken').onclick = () => { $('input#token').value = ''; };
 
 	  // sync delays
 	  $('input#searchDelay').onchange = (e) => {
@@ -2342,9 +2371,9 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 
 	function setupPurgecordCore() {
 
-	  purgecordCore.onStart = (state, stats) => {
-	    console.log(PREFIX, 'onStart', state, stats);
-	    $('#start').disabled = true;
+	  purgecordCore.isRedacted = () => $('#redact').checked;
+	  purgecordCore.onStart = () => {
+	    $('#preview').disabled = $('#start').disabled = true;
 	    $('#stop').disabled = false;
 
 	    ui.purgecordBtn.classList.add('running');
@@ -2354,6 +2383,12 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 
 	  purgecordCore.onProgress = (state, stats) => {
 	    // console.log(PREFIX, 'onProgress', state, stats);
+	    if (purgecordCore.options.preview) {
+	      ui.percent.textContent = `Preview: ${purgecordCore.previewCount} matches`;
+	      ui.progressIcon.removeAttribute('value');
+	      ui.progressMain.removeAttribute('value');
+	      return;
+	    }
 	    let max = state.grandTotal;
 	    const value = state.delCount + state.failCount;
 	    max = Math.max(max, value, 0); // clamp max
@@ -2388,9 +2423,9 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 	    }
 	  };
 
-	  purgecordCore.onStop = (state, stats) => {
-	    console.log(PREFIX, 'onStop', state, stats);
-	    $('#start').disabled = false;
+	  purgecordCore.onStop = () => {
+	    if (purgecordCore.options.preview) log.info(`Preview stopped at ${purgecordCore.previewCount} matches. Nothing was deleted.`);
+	    $('#preview').disabled = $('#start').disabled = false;
 	    $('#stop').disabled = true;
 	    ui.purgecordBtn.classList.remove('running');
 	    ui.progressMain.style.display = 'none';
@@ -2398,7 +2433,7 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 	  };
 	}
 
-	async function startAction() {
+	async function startAction(preview) {
 	  console.log(PREFIX, 'startAction');
 	  // Bail before resetState(), which would otherwise clear the flag the core
 	  // checks and let a second delete loop run over the same state.
@@ -2411,7 +2446,7 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 	  } catch (err) {
 	    return log.error(escapeHTML(err && err.message || err));
 	  }
-	  const { guildIds, jobs } = plan;
+	  const { jobs } = plan;
 	  const { guildId, channelId } = jobs[0];
 	  const includeNsfw = $('input#includeNsfw').checked;
 	  // filter
@@ -2431,13 +2466,7 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 	  const deleteDelay = parseInt($('input#deleteDelay').value.trim()) || 1000;
 
 
-	  if (authorId && !isSnowflake(authorId)) return log.error('"Author ID" must be a Discord id.');
-	  if (guildIds.length > 1 && !authorId) {
-	    return log.error('"Author ID" is required when purging multiple servers. Click "me" to use your own account.');
-	  }
-	  if (guildId === '@me' && !authorId) {
-	    return log.error('"Author ID" is required for DMs and group DMs. Click "me" to use your own account.');
-	  }
+	  if (!isSnowflake(authorId)) return log.error('Click "me" to select your own Author ID.');
 	  for (const [label, value] of [['After a message', minId], ['Before a message', maxId]]) {
 	    if (value && !isSnowflake(value)) return log.error(`"${label}" must be a message id.`, escapeHTML(value));
 	  }
@@ -2445,12 +2474,15 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 	  const authToken = $('input#token').value.trim() || fillToken();
 	  if (!authToken) return; // get token already logs an error.
 
+	  $('input#token').value = '';
 	  // clear logArea
 	  ui.logArea.innerHTML = '';
+	  if (preview) log.info('Read-only preview. Turn off Streamer mode to see message text.');
 
 	  purgecordCore.resetState();
 	  purgecordCore.options = {
 	    ...purgecordCore.options,
+	    preview,
 	    authToken,
 	    authorId,
 	    guildId,
@@ -2474,6 +2506,7 @@ body.purgecord-pick-message.after [id^="message-content-"]:hover::after {
 	  } catch (err) {
 	    log.error('CoreException', escapeHTML(err && err.message || err));
 	  } finally {
+	    purgecordCore.options.authToken = null;
 	    // run() unlocks the UI itself; this only covers a throw that escaped it.
 	    if (purgecordCore.state.running) purgecordCore.stop();
 	  }

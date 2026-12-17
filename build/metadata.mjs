@@ -16,7 +16,7 @@ function generateComment(manifest) {
   const lines = Object.entries(manifest).map(([key, value]) => {
     if (Array.isArray(value))
       return value.map(subVal => generateLine(key, subVal)).join('\n');
-    return generateLine(key, value);
+    return generateLine(key, value).trimEnd();
   }).join('\n');
   return [
     '// ==UserScript==',
@@ -52,5 +52,6 @@ export default function userScriptMetadataBlock() {
     metadata.downloadURL = metadata.updateURL = metadata.homepageURL = 'http://localhost:10001/deleteDiscordMessages.user.js';
   }
 
-  return generateComment(metadata);
+  const license = fs.readFileSync(new URL('../LICENSE', import.meta.url), 'utf8').trim();
+  return generateComment(metadata) + '/*\n' + license + '\n*/\n';
 }

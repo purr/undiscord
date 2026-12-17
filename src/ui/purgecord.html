@@ -6,9 +6,9 @@
                 d="M5 6.99902V18.999C5 20.101 5.897 20.999 7 20.999H17C18.103 20.999 19 20.101 19 18.999V6.99902H5ZM11 17H9V11H11V17ZM15 17H13V11H15V17Z">
             </path>
         </svg>
-        <h3>Purgecord</h3>
+        <h3>Undiscord</h3>
         <div class="vert-divider"></div>
-        <span> Bulk delete messages</span>
+        <span>Own messages only</span>
         <div class="spacer"></div>
         <div id="hide" class="icon" aria-label="Close" role="button" tabindex="0">
             <svg aria-hidden="false" width="24" height="24" viewBox="0 0 24 24">
@@ -206,27 +206,28 @@
                     </legend>
                     <div class="multiInput">
                         <div class="input-wrapper">
-                            <input class="input" id="token" type="text" autocomplete="dont" priv>
+                            <input class="input" id="token" type="password" autocomplete="off" placeholder="Automatic" priv>
                         </div>
-                        <button id="getToken">fill</button>
+                        <button id="getToken" title="Clear the manual entry and use the signed-in session">Auto</button>
                     </div>
                 </fieldset>
             </details>
             <hr>
             <div></div>
             <div class="info">
-                Purgecord {{VERSION}}
-                <br> <a href="{{HOME}}" target="_blank" rel="noopener noreferrer">feelmypain</a>
+                Undiscord {{VERSION}}
+                <br> <a href="{{HOME}}" target="_blank" rel="noopener noreferrer">purr/undiscord</a>
             </div>
         </div>
         <div class="main col">
             <div class="tbar col">
-                <div class="row">
+                <div class="row" style="flex-wrap: wrap">
                     <button id="toggleSidebar" class="sizeMedium icon">☰</button>
-                    <button id="start" class="sizeMedium danger" style="width: 150px;" title="Start the deletion process">▶︎ Delete</button>
-                    <button id="stop" class="sizeMedium" title="Stop the deletion process" disabled>🛑 Stop</button>
+                    <button id="preview" class="sizeMedium" title="Scan matches without deleting anything">Preview</button>
+                    <button id="start" class="sizeMedium danger" title="Run a fresh search and confirm deletion">Delete</button>
+                    <button id="stop" class="sizeMedium" title="Stop the current scan or deletion" disabled>🛑 Stop</button>
                     <button id="clear" class="sizeMedium">Clear log</button>
-                    <label class="row" title="Hide sensitive information on your screen for taking screenshots">
+                    <label class="row" title="Mask message details and IDs. Check your screen before sharing.">
                         <input id="redact" type="checkbox" checked> Streamer mode
                     </label>
                 </div>
@@ -236,8 +237,9 @@
             </div>
             <pre id="logArea" class="logarea scroll">
                 <center>
-                    <div>Star <a href="{{HOME}}" target="_blank" rel="noopener noreferrer">this project</a> on GitHub!</div>
-                    <div><a href="{{HOME}}/issues" target="_blank" rel="noopener noreferrer">Report an issue</a></div>
+                    <div>Preview reads messages. Delete starts a new search and asks for confirmation.</div>
+                    <div>Discord prohibits user account automation. Your account may be suspended.</div>
+                    <div><a href="{{HOME}}" target="_blank" rel="noopener noreferrer">Read the guide</a></div>
                 </center>
             </pre>
             <div class="tbar footer row">

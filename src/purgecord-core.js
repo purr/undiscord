@@ -11,6 +11,7 @@ import {
   ask,
   toSnowflake,
   displayName,
+  isSnowflake,
 } from './utils/helpers.js';
 
 /** Absolute URLs also work in extension contexts that cannot resolve relative fetch URLs. */
@@ -44,6 +45,7 @@ const UNDELETABLE_MESSAGE_TYPES = new Set([1, 2, 3, 4, 5, 21, 33, 34, 35, 56, 57
  */
 const PERMANENT_DELETE_ERRORS = {
   50021: 'it is a system message',
+  50083: 'the thread is archived',
   160005: 'the thread is locked',
   50013: 'you do not have permission to delete it',
   50001: 'you do not have access to that channel',
@@ -113,14 +115,15 @@ function messageHasLink(message) {
   return Array.isArray(message.embeds) && message.embeds.some(embed => embed && typeof embed.url === 'string' && embed.url);
 }
 
-function matchesHistoryFilters(message, options) {
-  if (!/^\d+$/.test(message.id)) return false;
+function matchesFilters(message, options) {
+  if (message.hit === false || !isSnowflake(message.channel_id) || !isSnowflake(message.id)) return false;
+  if (options.channelId && message.channel_id !== options.channelId) return false;
+  if (message.guild_id != null && message.guild_id !== options.guildId) return false;
   const id = BigInt(message.id);
   const minId = toSnowflake(options.minId);
   const maxId = toSnowflake(options.maxId);
   if (minId && id <= BigInt(minId)) return false;
   if (maxId && id >= BigInt(maxId)) return false;
-  if (options.authorId && String(message.author && message.author.id) !== String(options.authorId)) return false;
   if (options.content && !messageText(message).toLocaleLowerCase().includes(String(options.content).toLocaleLowerCase())) return false;
   if (options.hasLink && !messageHasLink(message)) return false;
   if (options.hasFile && !(Array.isArray(message.attachments) && message.attachments.length)) return false;
@@ -164,6 +167,7 @@ class PurgecordCore {
     maxAttempt: 2, // Attempts to delete a single message if it fails
     emptyPageRetries: 3, // Times to re-check an empty page before believing the channel is done
     jobDelay: 10000, // Delay between channels when running a batch
+    preview: true,
     askForConfirmation: true,
     debug: false, // Dump raw API payloads to the browser console
   };
@@ -205,6 +209,7 @@ class PurgecordCore {
   };
 
   // events
+  isRedacted = () => true;
   onStart = undefined;
   onProgress = undefined;
   onStop = undefined;
@@ -243,6 +248,29 @@ class PurgecordCore {
     this.options.askForConfirmation = true;
   }
 
+  #accountId;
+  #pattern;
+  previewCount = 0;
+
+  async prepareRun() {
+    this.#accountId = null;
+    this.previewCount = 0;
+    this.options.askForConfirmation = true;
+    const { authorId, pattern } = this.options;
+    if (!isSnowflake(authorId)) throw new PurgecordError('Select your own Author ID with "me".');
+    try {
+      this.#pattern = pattern ? new RegExp(pattern, 'i') : null;
+    } catch {
+      throw new PurgecordError('Invalid regular expression. Correct the pattern and try again.');
+    }
+
+    const response = await this.request(`${API}/users/@me`);
+    if (!response.ok) throw new PurgecordError(`Could not verify the signed-in account (HTTP ${response.status}).`);
+    const account = await response.json();
+    if (account?.id !== authorId) throw new PurgecordError('Author ID does not match the signed-in account.');
+    this.#accountId = authorId;
+  }
+
   /** Automate the deletion process across multiple channels or servers. */
   async runBatch(queue) {
     if (this.#busy) return log.error('Already running!');
@@ -250,7 +278,7 @@ class PurgecordCore {
     this.#batchTotal = queue.length;
 
     // Job options must not leak into the next job.
-    const baseOptions = { ...this.options };
+    const baseOptions = { ...this.options, askForConfirmation: true };
 
     log.info(`Running batch with queue of ${queue.length} jobs`);
     this.state.running = true;
@@ -259,6 +287,7 @@ class PurgecordCore {
     if (this.onStart) this.onStart(this.state, this.stats);
 
     try {
+      await this.prepareRun();
       for (let i = 0; i < queue.length; i++) {
         if (!this.state.running) break;
 
@@ -269,7 +298,7 @@ class PurgecordCore {
           if (!this.state.running) break;
         }
 
-        this.options = { ...baseOptions, ...queue[i] };
+        this.options = { ...baseOptions, guildId: queue[i].guildId, channelId: queue[i].channelId };
         this.#batchIndex = i + 1;
         log.info('Starting job...', `(${i + 1}/${queue.length})`);
 
@@ -310,7 +339,7 @@ class PurgecordCore {
     if (this.#busy && !isJob) return log.error('Already running!');
     if (!this.options.guildId) return log.error('You must fill the "Server ID" field!');
     if (this.options.guildId === '@me' && !this.options.channelId) return log.error('You must fill the "Channel ID" field to delete direct messages!');
-    if (this.options.guildId === '@me' && !this.options.authorId) return log.error('You must fill the "Author ID" field to delete direct messages safely!');
+    if (this.options.guildId === '@me' && !this.options.authorId) return log.error('Select your own Author ID with "me".');
     if (!isJob) this.#busy = true;
 
     this.state.running = true;
@@ -340,6 +369,8 @@ class PurgecordCore {
     let sweeps = 0;
 
     try {
+      if (!isJob) await this.prepareRun();
+      if (!this.state.running) return;
       do {
         this.state.iterations++;
 
@@ -360,8 +391,8 @@ class PurgecordCore {
             `Matching messages found so far: ${this.state.grandTotal}`,
             `(Messages scanned: ${this.state.historyScanned}`,
             `In current page: ${this.state._pageMessages.length}`,
-            `Matching filters: ${found}`,
-            `To be deleted: ${this.state._messagesToDelete.length}`,
+            `Checked: ${found}`,
+            `Eligible: ${this.state._messagesToDelete.length}`,
             `Skipped: ${this.state._skippedMessages.length})`
           );
         }
@@ -369,13 +400,16 @@ class PurgecordCore {
           log.verb(
             `Grand total: ${this.state.grandTotal}`,
             `(Messages in current page: ${found}`,
-            `To be deleted: ${this.state._messagesToDelete.length}`,
+            `Eligible: ${this.state._messagesToDelete.length}`,
             `Skipped: ${this.state._skippedMessages.length})`
           );
         }
         this.printStats();
 
-        if (this.state.historyMode) {
+        if (this.options.preview) {
+          this.stats.etr = 0;
+        }
+        else if (this.state.historyMode) {
           this.stats.etr = 0;
           log.verb('Estimated time remaining: unknown until the full history is scanned.');
         }
@@ -418,7 +452,14 @@ class PurgecordCore {
 
         this.state.emptyPages = 0;
 
-        if (this.state._messagesToDelete.length > 0) {
+        if (this.options.preview) {
+          for (const message of this.state._messagesToDelete) {
+            this.previewCount++;
+            log.info(`Preview #${this.previewCount} · ${redact(message.channel_id)} · ${redact(message.id)} · ${redact(messagePreview(message))}`);
+          }
+          if (this.onProgress) this.onProgress(this.state, this.stats);
+        }
+        else if (this.state._messagesToDelete.length > 0) {
           if (await this.confirm() === false) {
             this.state.running = false; // break out of a job
             break; // immmediately stop this iteration
@@ -442,7 +483,7 @@ class PurgecordCore {
       this.stats.endTime = new Date();
       log.success(`Ended at ${this.stats.endTime.toLocaleString()}! Total time: ${msToHMS(this.stats.endTime.getTime() - this.stats.startTime.getTime())}`);
       this.printStats();
-      log.debug(`Deleted ${this.state.delCount} messages, ${this.state.failCount} failed.\n`);
+      if (!this.options.preview) log.debug(`Deleted ${this.state.delCount} messages, ${this.state.failCount} failed.\n`);
       if (this.state.failCount > 0) log.info('Run it again to retry the messages that failed.');
 
       if (!isJob) {
@@ -499,7 +540,8 @@ class PurgecordCore {
     if (!this.options.askForConfirmation) return true;
 
     log.verb('Waiting for your confirmation...');
-    const preview = this.state._messagesToDelete.map(m => `${displayName(m.author)}: ${messagePreview(m)}`).join('\n');
+    const hidden = this.isRedacted();
+    const preview = hidden ? 'Message details hidden by Streamer mode.' : this.state._messagesToDelete.map(m => `${displayName(m.author)}: ${messagePreview(m)}`).join('\n');
 
     const batchNotice = this.#batchTotal > 1
       ? `\n\nThis is job ${this.#batchIndex} of ${this.#batchTotal}. The remaining jobs will continue without another confirmation.`
@@ -508,7 +550,8 @@ class PurgecordCore {
       ? `Do you want to scan this entire chat history and delete every matching message?\n${this.state.grandTotal} matching message(s) found so far; the final total is unknown until older history is scanned.`
       : `Do you want to delete ~${this.state.grandTotal} messages? (Estimated time: ${msToHMS(this.stats.etr)})\n` +
         '(The actual number of messages may be less, depending if you\'re using filters to skip some messages)';
-    const answer = await ask(summary + batchNotice + '\n\n---- Preview ----\n' + preview);
+    const target = hidden ? `Streamer mode hides IDs. Scope: ${this.options.channelId ? 'one channel' : 'whole server'}. This is a new search.\n` : `Server: ${this.options.guildId} | Channel: ${this.options.channelId || 'all'}\nThis is a new search. Matches may have changed since preview.\n`;
+    const answer = await ask(target + summary + batchNotice + '\n\n---- Preview ----\n' + preview);
 
     if (!answer) {
       log.error('Aborted by you!');
@@ -556,7 +599,7 @@ class PurgecordCore {
       if (!resp.ok) {
         const code = json && json.code;
         if (resp.status === 401) {
-          throw new PurgecordError('Your authorization token is invalid or expired. Press "fill" to grab a fresh one.', { fatal: true, status: 401 });
+          throw new PurgecordError('Your authorization token is invalid or expired. Reload Discord and sign in again.', { fatal: true, status: 401 });
         }
         if (resp.status === 403 || resp.status === 404 || code === 50001 || code === 50024) {
           log.warn(`Skipping this channel, the API responded with status ${resp.status}:`, escapeHTML(text));
@@ -624,7 +667,7 @@ class PurgecordCore {
       if (!resp.ok) {
         const code = json && json.code;
         if (resp.status === 401) {
-          throw new PurgecordError('Your authorization token is invalid or expired. Press "fill" to grab a fresh one.', { fatal: true, status: 401 });
+          throw new PurgecordError('Your authorization token is invalid or expired. Reload Discord and sign in again.', { fatal: true, status: 401 });
         }
         if (resp.status === 403 || resp.status === 404 || code === 50001 || code === 50024) {
           log.warn(`Skipping this channel, the API responded with status ${resp.status}:`, escapeHTML(text));
@@ -723,7 +766,7 @@ class PurgecordCore {
         const code = json && json.code;
 
         if (resp.status === 401) {
-          throw new PurgecordError('Your authorization token is invalid or expired. Press "fill" to grab a fresh one.', { fatal: true, status: 401 });
+          throw new PurgecordError('Your authorization token is invalid or expired. Reload Discord and sign in again.', { fatal: true, status: 401 });
         }
         // The channel is gone, or was never ours to read. End this job quietly
         // so a batch over an old archive is not killed by one dead server.
@@ -746,6 +789,14 @@ class PurgecordCore {
     throw new PurgecordError(`Giving up on searching after ${MAX_SEARCH_ATTEMPTS} attempts.`);
   }
 
+  #eligible(message) {
+    return this.#accountId && message.author?.id === this.#accountId &&
+      matchesFilters(message, this.options) &&
+      !UNDELETABLE_MESSAGE_TYPES.has(message.type) &&
+      (!message.pinned || this.options.includePinned) &&
+      (!this.#pattern || this.#pattern.test(messageText(message)));
+  }
+
   filterResponse(data) {
     const historyPage = data._history === true;
     if (!historyPage) {
@@ -765,28 +816,14 @@ class PurgecordCore {
 
     this.state._pageMessages = discoveredMessages;
 
-    // Guild search applies these filters remotely. Direct DM history does not,
-    // so apply the same constraints before anything becomes deletable.
-    let candidates = discoveredMessages;
-    if (historyPage) {
-      candidates = candidates.filter(message => matchesHistoryFilters(message, this.options));
-      this.state.grandTotal += candidates.length;
+    // Advance over rejected rows too, including search context and other authors.
+    const messagesToDelete = [];
+    const skippedMessages = [];
+    for (const message of discoveredMessages) {
+      if (this.#eligible(message)) messagesToDelete.push(message);
+      else skippedMessages.push(message);
     }
-
-    let messagesToDelete = candidates;
-    messagesToDelete = messagesToDelete.filter(msg => !UNDELETABLE_MESSAGE_TYPES.has(msg.type));
-    messagesToDelete = messagesToDelete.filter(msg => msg.pinned ? this.options.includePinned : true);
-
-    if (this.options.pattern) {
-      try {
-        const regex = new RegExp(this.options.pattern, 'i');
-        messagesToDelete = messagesToDelete.filter(msg => regex.test(messageText(msg)));
-      } catch (e) {
-        log.warn('Ignoring RegExp because pattern is malformed!', e);
-      }
-    }
-
-    const skippedMessages = candidates.filter(msg => !messagesToDelete.includes(msg));
+    if (historyPage) this.state.grandTotal += messagesToDelete.length;
 
     this.state._messagesToDelete = messagesToDelete;
     this.state._skippedMessages = skippedMessages;
@@ -807,7 +844,7 @@ class PurgecordCore {
         `<sup>{ID:${redact(message.id)}}</sup>`
       );
 
-      // Rate limits and one-time thread recovery are not the message's fault,
+      // Rate limits are not the message's fault,
       // so they get a larger budget than an actual request failure.
       let result = FAILED;
       let failures = 0;
@@ -844,56 +881,6 @@ class PurgecordCore {
     }
   }
 
-  /** Reopen an archived thread so the failed deletion can be retried. */
-  async unarchiveThread(channelId) {
-    // The failed DELETE also counts as a mutation request. Keep the configured
-    // spacing before PATCHing the thread instead of firing both back to back.
-    await this.pace('delete');
-    if (!this.state.running) return RETRY;
-
-    let resp;
-    try {
-      resp = await this.request(`${API}/channels/${channelId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ archived: false }),
-      });
-    } catch (err) {
-      log.error('Unarchive request threw an error:', escapeHTML(err && err.message || err));
-      this.stats.deleteNextAt = Date.now() + this.effectiveDelay('delete');
-      return FAILED;
-    }
-
-    const { json, text } = await readBody(resp);
-
-    if (isEdgeBlock(resp, json)) throw this.edgeBlocked();
-    if (resp.status === 429) return this.deferDeleteForRateLimit(resp, json);
-    if (resp.status === 401) {
-      throw new PurgecordError('Your authorization token is invalid or expired. Press "fill" to grab a fresh one.', { fatal: true, status: 401 });
-    }
-
-    this.updatePace('delete', resp);
-
-    if (resp.ok) {
-      this.relax('delete');
-      log.success('Reopened the archived thread. Retrying the deletion...');
-      return RETRY;
-    }
-
-    const code = json && json.code;
-    if (resp.status === 403 || resp.status === 404 || code === 50001 || code === 50013 || code === 160005) {
-      const reason = code === 160005
-        ? 'it is locked'
-        : 'you do not have permission to reopen it';
-      log.warn(`Could not reopen the archived thread because ${reason}. Skipping this message.`);
-      return SKIPPED;
-    }
-
-    log.error(`Error reopening the archived thread, API responded with status ${resp.status}!`, escapeHTML(text));
-    return FAILED;
-  }
-
-  /** Apply Discord's requested cooldown to any mutation of a message/thread. */
   deferDeleteForRateLimit(resp, body) {
     this.penalize('delete', MAX_DELETE_DELAY);
     const asked = retryAfterMs(resp, body);
@@ -907,6 +894,8 @@ class PurgecordCore {
   }
 
   async deleteMessage(message) {
+    if (this.options.preview !== false || this.options.askForConfirmation || !this.state.running ||
+        !this.#eligible(message)) return SKIPPED;
     let resp;
     try {
       resp = await this.request(`${API}/channels/${message.channel_id}/messages/${message.id}`, { method: 'DELETE' });
@@ -942,7 +931,7 @@ class PurgecordCore {
     }
 
     if (resp.status === 401) {
-      throw new PurgecordError('Your authorization token is invalid or expired. Press "fill" to grab a fresh one.', { fatal: true, status: 401 });
+      throw new PurgecordError('Your authorization token is invalid or expired. Reload Discord and sign in again.', { fatal: true, status: 401 });
     }
 
     // Documented as "Unknown Message", but a 403 carrying it means Discord's
@@ -952,11 +941,6 @@ class PurgecordCore {
     }
 
     this.updatePace('delete', resp);
-
-    if (code === 50083) {
-      log.warn('This message is in an archived thread. Reopening the thread...');
-      return this.unarchiveThread(message.channel_id);
-    }
 
     const reason = PERMANENT_DELETE_ERRORS[code];
     if (reason || resp.status === 403) {
@@ -971,6 +955,9 @@ class PurgecordCore {
 
   /** All API traffic goes through here so pings and timeouts are handled once. */
   async request(url, init = {}) {
+    if (this.options.preview !== false && (init.method || 'GET') !== 'GET') {
+      throw new PurgecordError('Preview only allows read requests.', { fatal: true });
+    }
     this.beforeRequest();
     try {
       return await fetch(url, {
